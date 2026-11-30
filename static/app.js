@@ -5,6 +5,10 @@ let lastMessageCount = 0;
 // catching stale state (processing=false before the workflow picks up the
 // signal) cannot unlock the input before the assistant reply has arrived.
 let expectedMessageCount = 0;
+// Set once the session was closed before its story was finished (e.g. by
+// its server-side execution timeout). It can never be resumed, so polling
+// stops and the input stays disabled for good.
+let expired = false;
 
 const chatMessages = document.getElementById("chat-messages");
 const chatInput = document.getElementById("chat-input");
@@ -45,20 +49,32 @@ async function pollState() {
         renderStory(state.story);
         updateTypingIndicator(state.processing);
 
-        if (state.finished) {
+        if (state.expired && !state.finished) {
+            showExpired();
+        } else if (state.finished) {
             document.getElementById("chat-panel").classList.add("finished");
             document.getElementById("story-panel").classList.remove("story-pending");
 
             // Keep polling until the illustration is ready, then stop.
             done = !state.story.illustration_loading;
-        } else if (!state.processing && state.messages.length >= expectedMessageCount) {
+        } else if (!expired && !state.processing && state.messages.length >= expectedMessageCount) {
             setInputEnabled(true);
         }
     } catch (e) {
         console.error("Polling error:", e);
     } finally {
-        if (!done) setTimeout(pollState, 1000);
+        if (!done && !expired) setTimeout(pollState, 1000);
     }
+}
+
+// Freezes the chat on a session that can no longer receive messages and
+// offers to start a new story instead.
+function showExpired() {
+    expired = true;
+    setInputEnabled(false);
+    chatInput.placeholder = "This session has expired";
+    updateTypingIndicator(false);
+    document.getElementById("chat-panel").classList.add("expired");
 }
 
 function renderChat(messages) {
@@ -191,6 +207,14 @@ async function sendMessage() {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ message }),
         });
+        if (res.status === 410) {
+            // The session expired since the last poll: the message was not
+            // delivered and no retry can succeed.
+            lastMessageCount--;
+            div.remove();
+            showExpired();
+            return;
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
     } catch (e) {
         console.error("Send failed:", e);
@@ -199,7 +223,9 @@ async function sendMessage() {
         expectedMessageCount = lastMessageCount;
         div.remove();
         chatInput.value = message;
-        setInputEnabled(true);
+        // A poll may have found the session expired while this send was in
+        // flight: the input must then stay disabled.
+        if (!expired) setInputEnabled(true);
     }
 }
 

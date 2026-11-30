@@ -1,15 +1,22 @@
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 
 import structlog
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from temporalio.client import Client, WorkflowExecutionStatus
+from temporalio.client import (
+    Client,
+    WorkflowExecutionStatus,
+    WorkflowHandle,
+    WorkflowQueryFailedError,
+)
 from temporalio.service import RPCError, RPCStatusCode
 
+from webui.config import SESSION_TIMEOUT
 from worker.config import TASK_QUEUE, TEMPORAL_ADDRESS
 from worker.models import SessionState
 
@@ -45,6 +52,40 @@ def _http_error(e: RPCError, event: str, session_id: str) -> HTTPException:
     return HTTPException(status_code=status_code, detail=e.message)
 
 
+# Statuses of a session closed before its story was finished: by the execution
+# timeout (TIMED_OUT) or by an operator (TERMINATED, CANCELED, FAILED). Such a
+# session no longer accepts messages; the web UI reports it as expired.
+_EXPIRED_STATUSES = frozenset(
+    {
+        WorkflowExecutionStatus.TIMED_OUT,
+        WorkflowExecutionStatus.TERMINATED,
+        WorkflowExecutionStatus.CANCELED,
+        WorkflowExecutionStatus.FAILED,
+    }
+)
+
+
+async def _expired_state(handle: WorkflowHandle, session_id: str) -> SessionState:
+    """Last state of a closed session, frozen: nothing is in flight anymore."""
+    try:
+        # A closed workflow stays queryable: a worker replays its history.
+        state = await handle.query(
+            "get_state", result_type=SessionState, rpc_timeout=timedelta(seconds=10)
+        )
+    except (RPCError, WorkflowQueryFailedError) as e:
+        # No worker could replay it (none running, or the history no longer
+        # replays): the transcript is lost, but the session is still over.
+        logger.warning("Failed to query expired session", session_id=session_id, error=str(e))
+        state = SessionState()
+    story = state.story
+    if story.illustration_loading:
+        # The illustration child workflow was terminated along with its parent.
+        story = story.model_copy(
+            update={"illustration_loading": False, "illustration_failed": True}
+        )
+    return state.model_copy(update={"expired": True, "processing": False, "story": story})
+
+
 class CreateSessionResponse(BaseModel):
     session_id: str
 
@@ -63,6 +104,9 @@ async def create_session() -> CreateSessionResponse:
         "StorySessionWorkflow",
         id=session_id,
         task_queue=TASK_QUEUE,
+        # Caps the session footprint on the server: abandoned sessions are
+        # closed by Temporal itself, with no timer in the workflow code.
+        execution_timeout=SESSION_TIMEOUT,
     )
 
     return CreateSessionResponse(session_id=session_id)
@@ -77,19 +121,35 @@ async def get_session_state(session_id: str) -> SessionState:
         if desc.status == WorkflowExecutionStatus.COMPLETED:
             # Workflow finished — get the result directly, no query needed
             return await handle.result()
-        # Workflow still running — query for current state
-        return await handle.query("get_state", result_type=SessionState)
+        if desc.status not in _EXPIRED_STATUSES:
+            # Workflow still running — query for current state
+            return await handle.query("get_state", result_type=SessionState)
     except RPCError as e:
         raise _http_error(e, "Failed to get session state", session_id) from e
+    return await _expired_state(handle, session_id)
 
 
 @app.post("/api/sessions/{session_id}/messages")
 async def send_message(session_id: str, req: SendMessageRequest) -> dict[str, str]:
     client = await get_client()
+    handle = client.get_workflow_handle(session_id)
     try:
-        await client.get_workflow_handle(session_id).signal("send_message", req.message)
+        await handle.signal("send_message", req.message)
     except RPCError as e:
-        raise _http_error(e, "Failed to send message", session_id) from e
+        if e.status != RPCStatusCode.NOT_FOUND:
+            raise _http_error(e, "Failed to send message", session_id) from e
+        # Signalling a closed workflow also fails with NOT_FOUND: tell a
+        # closed session apart from an unknown one.
+        try:
+            desc = await handle.describe()
+        except RPCError as describe_error:
+            raise _http_error(
+                describe_error, "Failed to send message", session_id
+            ) from describe_error
+        if desc.status == WorkflowExecutionStatus.RUNNING:
+            raise _http_error(e, "Failed to send message", session_id) from e
+        logger.info("Message rejected: session closed", session_id=session_id)
+        raise HTTPException(status_code=410, detail="Session expired") from e
     logger.info("Message sent", session_id=session_id)
     return {"status": "sent"}
 

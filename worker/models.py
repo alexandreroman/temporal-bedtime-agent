@@ -25,3 +25,6 @@ class SessionState(BaseModel):
     story: Story = Field(default_factory=Story)
     finished: bool = False
     processing: bool = False
+    # Set by the web UI (never by the workflow) when the session was closed
+    # before the story was finished, e.g. by its execution timeout.
+    expired: bool = False
