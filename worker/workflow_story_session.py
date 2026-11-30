@@ -43,8 +43,13 @@ class StorySessionWorkflow:
         """Run one agent turn (as a durable activity) and apply its response."""
         self._processing = True
         try:
+            # Without a run_id, pydantic-ai derives one behind a
+            # workflow.patched() call. It must be unique per turn and built
+            # from workflow APIs to stay deterministic on replay.
             result = await temporal_agent.run(
-                agent_input.prompt, message_history=agent_input.message_history
+                agent_input.prompt,
+                message_history=agent_input.message_history,
+                run_id=f"{workflow.info().run_id}:{workflow.uuid4()}",
             )
         finally:
             self._processing = False
