@@ -115,6 +115,15 @@
     }
 }
 
+/* Expired state: the session was closed before the story was finished.
+   The conversation stays readable; the input stays visible but disabled. */
+#expired-notice { display: none; }
+#chat-panel.expired #expired-notice {
+    display: flex;
+    animation: fadeIn 0.25s ease;
+}
+#chat-panel.expired #restart-link { display: flex; }
+
 /* Illustration loading spinner */
 .illust-spin {
     animation: spin 1.2s linear infinite;

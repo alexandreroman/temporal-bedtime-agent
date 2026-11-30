@@ -14,6 +14,7 @@ The agent guides you through a conversation to collaboratively create a personal
 - AI-generated bedtime stories (3 paragraphs)
 - Automatic illustration generation from story descriptions
 - Durable execution via Temporal (workflows survive failures and restarts)
+- Bounded footprint: the Temporal server closes every story session 30 minutes after it starts (configurable), even if abandoned
 - Multi-language support (the agent detects the user's language)
 
 ## Architecture
@@ -49,7 +50,8 @@ Here are a few scenarios where Temporal makes a difference:
 
 - **Worker crashes mid-story** — The user is chatting with the agent and the worker process crashes (OOM, deployment, bug). Without Temporal, the entire conversation and story progress would be lost. With Temporal, the workflow state is preserved: when the worker restarts, the conversation resumes exactly where it left off.
 - **LLM API timeout** — A call to Claude or OpenAI times out or returns a transient error. Temporal automatically retries the failed activity with configurable backoff, without duplicating work that already succeeded (e.g., the story text is not regenerated if only the illustration call failed).
-- **Long-running interaction** — A user starts a story, closes the browser, and comes back hours later. The workflow keeps waiting for the next user message; there is no session timeout to manage and no state to serialize to a database.
+- **Long-running interaction** — A user starts a story, closes the browser, and comes back later. Within the session timeout (see below), the workflow keeps waiting for the next user message; there is no state to serialize to a database.
+- **Abandoned sessions** — A user walks away mid-conversation and never comes back. Every session is started with a [workflow execution timeout](https://docs.temporal.io/encyclopedia/detecting-workflow-failures#workflow-execution-timeout) of 30 minutes by default (`SESSION_TIMEOUT_MINUTES`): the Temporal server itself closes the workflow (status `TIMED_OUT`) when it elapses, so abandoned sessions never pile up — with no timer or cleanup code in the workflow. The limit caps the whole session lifetime, so it also closes a conversation still in progress at that point. The web UI then shows the session as expired, with its conversation still readable, and offers to start a new story.
 - **Multiple workers** — In production, several worker instances can run in parallel. Temporal dispatches activities across workers, retries failed ones and never re-runs completed ones, making the system horizontally scalable with no extra coordination code.
 
 ## Prerequisites
@@ -70,16 +72,17 @@ cp .env-sample .env
 
 Edit `.env` and fill in your API keys:
 
-| Variable              | Description                                                                                                            | Default               |
-|-----------------------|------------------------------------------------------------------------------------------------------------------------|-----------------------|
-| `OPENAI_API_KEY`      | OpenAI API key for LLM and image generation (required)                                                                 | —                     |
-| `ANTHROPIC_API_KEY`   | Anthropic API key (required only if using an Anthropic model)                                                          | —                     |
-| `PYDANTIC_AI_MODEL`   | LLM model identifier. Examples: `openai:gpt-6-luna` (OpenAI GPT-6 Luna), `anthropic:claude-sonnet-5` (Claude Sonnet 5) | `openai:gpt-6-luna`   |
-| `OPENAI_IMAGE_MODEL`  | OpenAI image generation model (see [note below](#image-model-and-organization-verification))                           | `gpt-image-2.5-flare` |
-| `TEMPORAL_ADDRESS`    | Temporal server address                                                                                                | `localhost:7233`      |
-| `TEMPORAL_TASK_QUEUE` | Temporal task queue name                                                                                               | `bedtime-story`       |
-| `WEBUI_HOST`          | Web UI bind address                                                                                                    | `0.0.0.0`             |
-| `WEBUI_PORT`          | Web UI port                                                                                                            | `8000`                |
+| Variable                  | Description                                                                                                            | Default               |
+|---------------------------|------------------------------------------------------------------------------------------------------------------------|-----------------------|
+| `OPENAI_API_KEY`          | OpenAI API key for LLM and image generation (required)                                                                 | —                     |
+| `ANTHROPIC_API_KEY`       | Anthropic API key (required only if using an Anthropic model)                                                          | —                     |
+| `PYDANTIC_AI_MODEL`       | LLM model identifier. Examples: `openai:gpt-6-luna` (OpenAI GPT-6 Luna), `anthropic:claude-sonnet-5` (Claude Sonnet 5) | `openai:gpt-6-luna`   |
+| `OPENAI_IMAGE_MODEL`      | OpenAI image generation model (see [note below](#image-model-and-organization-verification))                           | `gpt-image-2.5-flare` |
+| `TEMPORAL_ADDRESS`        | Temporal server address                                                                                                | `localhost:7233`      |
+| `TEMPORAL_TASK_QUEUE`     | Temporal task queue name                                                                                               | `bedtime-story`       |
+| `WEBUI_HOST`              | Web UI bind address                                                                                                    | `0.0.0.0`             |
+| `WEBUI_PORT`              | Web UI port                                                                                                            | `8000`                |
+| `SESSION_TIMEOUT_MINUTES` | Execution timeout of a story session, after which the Temporal server closes it                                        | `30`                  |
 
 #### Image model and organization verification
 

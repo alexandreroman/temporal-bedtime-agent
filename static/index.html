@@ -52,6 +52,16 @@
         <section id="chat-panel" class="flex-1 flex flex-col bg-surface-1 border-r border-edge min-w-0 max-w-[600px] overflow-hidden max-lg:max-w-full max-lg:min-h-[60dvh] max-lg:border-r-0 max-lg:border-b max-lg:border-edge">
             <div class="flex-1 overflow-y-auto p-5 flex flex-col gap-4 scrollbar-thin min-h-0" id="chat-messages">
             </div>
+            <div id="expired-notice" role="status" class="flex-col items-center gap-2 mx-5 mt-4 p-4 rounded-xl bg-surface-3 border border-edge text-center shrink-0">
+                <div class="flex items-center gap-2 text-sm font-medium text-gray-200">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#00C895" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                    </svg>
+                    This session has expired
+                </div>
+                <p class="text-muted text-xs leading-relaxed max-w-xs">Story sessions close automatically after a while. This one can no longer receive messages.</p>
+            </div>
             <div id="restart-link" class="flex justify-center py-3 shrink-0">
                 <a href="/" class="flex items-center gap-2 px-5 py-2.5 rounded-full bg-accent text-black font-medium text-sm no-underline transition-all hover:brightness-110 hover:scale-105 active:scale-95">
                     <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
