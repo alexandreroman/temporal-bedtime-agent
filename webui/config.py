@@ -14,7 +14,7 @@ WEBUI_PORT: int = int(os.environ.get("WEBUI_PORT", "8000"))
 # closes the workflow (status TIMED_OUT) once it elapses, even if the user
 # abandoned the conversation, so sessions never linger on the server.
 SESSION_TIMEOUT: timedelta = timedelta(
-    minutes=float(os.environ.get("SESSION_TIMEOUT_MINUTES", "30"))
+    minutes=float(os.environ.get("SESSION_TIMEOUT_MINUTES", "15"))
 )
 if SESSION_TIMEOUT <= timedelta(0):
     # A zero timeout would mean no timeout at all to Temporal.
