@@ -116,8 +116,9 @@
 }
 
 /* Expired state: the session was closed before the story was finished.
-   The conversation stays readable; the input stays visible but disabled. */
+   The conversation stays readable; the notice replaces the input bar. */
 #expired-notice { display: none; }
+#chat-panel.expired #chat-input-bar { display: none; }
 #chat-panel.expired #expired-notice {
     display: flex;
     animation: fadeIn 0.25s ease;

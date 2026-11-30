@@ -72,7 +72,6 @@ async function pollState() {
 function showExpired() {
     expired = true;
     setInputEnabled(false);
-    chatInput.placeholder = "This session has expired";
     updateTypingIndicator(false);
     document.getElementById("chat-panel").classList.add("expired");
 }
